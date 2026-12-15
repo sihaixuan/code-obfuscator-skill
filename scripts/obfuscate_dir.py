@@ -900,20 +900,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         )
     )
     parser.add_argument(
-        "directory",
-        nargs="?",
-        help=(
-            "Directory containing Python and/or JavaScript files. "
-            "Not required when --verify-dir is used."
-        ),
-    )
-    parser.add_argument(
-        "--verify-dir",
-        default=None,
-        help=(
-            "Only verify/repair pyarmor runtime imports in an existing "
-            "obfuscated directory; no obfuscation is performed"
-        ),
+        "directory", help="Directory containing Python and/or JavaScript files"
     )
     parser.add_argument(
         "--suffix",
@@ -980,25 +967,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-
-    if args.verify_dir:
-        verify_target = Path(args.verify_dir).expanduser().resolve()
-        if not verify_target.is_dir():
-            print(f"错误：不是有效目录：{verify_target}", file=sys.stderr)
-            return 1
-        checked, fixed = verify_pyarmor_imports(verify_target)
-        if checked == 0:
-            print(f"未在 {verify_target} 找到含 pyarmor 运行时的产物，无需校验。")
-        else:
-            print(
-                f"校验完成：{verify_target}，检查 {checked} 个文件，修复 {fixed} 个。"
-            )
-        return 0
-
-    if not args.directory:
-        print("错误：请指定要混淆的目录，或使用 --verify-dir。", file=sys.stderr)
-        return 1
-
     try:
         py_count, js_count = obfuscate_directory(
             Path(args.directory).expanduser().resolve(),

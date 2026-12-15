@@ -40,13 +40,7 @@ python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 - import 缺失 → 在首个 `__pyarmor__(...)` 调用前补上；
 - 全部正确 → 不动文件。
 
-对已有的旧产物可单独运行，不重新混淆：
-
-```bash
-python scripts/obfuscate_dir.py --verify-dir "已混淆的目录"
-```
-
-该命令会对目录内所有含 `__pyarmor__(...)` 调用的产品逐一校验，并打印检查数/修复数。
+该校验在混淆流程收尾阶段自动执行，无需额外命令；脚本会打印检查数/修复数（如 `pyarmor import 校验：7 个文件，全部正确`）。
 
 ## 版本兼容
 
