@@ -1,4 +1,4 @@
-# code-obfuscator
+# code-obfuscator-skill
 
 一个 AI Agent Skill：递归混淆指定目录中的 **Python** 和 **JavaScript** 文件，输出一份结构完整、可直接运行的副本。源目录不会被修改。
 

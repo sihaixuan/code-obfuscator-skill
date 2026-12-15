@@ -1,5 +1,5 @@
 ---
-name: python-obfuscator
+name: code-obfuscator-skill
 description: 递归混淆指定目录中的 Python 和/或 JavaScript 文件，输出到 指定目录/指定目录_混淆。Python 用 pyarmor 9.x，JavaScript 用 javascript-obfuscator（light/balanced/high 三档）。一次调用同时处理两种语言，某类文件不存在则自动跳过；两类都没有则终止。当用户要求“混淆某个目录的代码 / 用 pyarmor 混淆 py / 用 javascript-obfuscator 混淆 js / 批量加密 py 或 js 文件”时使用本技能。
 agent_created: true
 ---
