@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 本地凭证与工作日志，禁止入库
+.env
+.env.*
+.workbuddy/
+*.log
+
+# 旧打包产物，源码才是唯一真实来源
+*.zip
