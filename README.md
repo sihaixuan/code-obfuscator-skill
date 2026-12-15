@@ -27,11 +27,18 @@ python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 python scripts/obfuscate_dir.py "要混淆的目录"
 ```
 
+默认输出目录为 `指定目录/指定目录_混淆`。要输出到别处，用 `--output`（相对路径基于当前工作目录解析）：
+
+```bash
+python scripts/obfuscate_dir.py "要混淆的目录" --output "自定义/输出路径"
+```
+
 常用参数：
 
 | 参数 | 含义 |
 | --- | --- |
 | `--suffix _混淆` | 输出目录后缀，默认拼成 `指定目录/指定目录_混淆` |
+| `-o, --output <path>` | 显式指定输出目录；默认 `指定目录/指定目录_混淆`。不能是目标目录或其父目录 |
 | `--size-kib 30` | 超过该大小的 `.py` 先拆分，默认 30 KB |
 | `--max-objects 150` | 代码对象数超过该值也拆分（Pyarmor 试用版必需） |
 | `--no-code-cap` | 关闭代码对象预算，只按文件大小拆分 |

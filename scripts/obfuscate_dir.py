@@ -428,19 +428,40 @@ def obfuscate_directory(
     object_limit: int,
     pyarmor_path: str,
     force: bool,
+    output_path: Path | None = None,
 ) -> int:
     """Execute the full workflow. Return the number of Python files found."""
     if not target.is_dir():
         raise RuntimeError(f"Target is not a directory: {target}")
 
-    output = target / f"{target.name}{output_suffix}"
+    output = (
+        output_path.expanduser().resolve()
+        if output_path is not None
+        else target / f"{target.name}{output_suffix}"
+    )
+    # Never let --force delete the source tree by pointing the output at it
+    # or at any of its ancestors.
+    if output == target or output in target.parents:
+        raise RuntimeError(
+            "Output directory must not be the target directory or any of its "
+            f"ancestors: {output}"
+        )
+    if output.exists() and not output.is_dir():
+        raise RuntimeError(f"Output path exists but is not a directory: {output}")
     if output.exists() and not force:
         raise RuntimeError(
             f"Output already exists: {output}\n"
             "Remove it first or rerun with --force to overwrite it."
         )
 
-    py_files = collect_py_files(target, {output.resolve()})
+    # Exclude this run's output plus any previous obfuscated copies left under
+    # target (they carry a pyarmor_runtime_* dir), otherwise a re-run would
+    # treat the old output's .py files as new source.
+    excluded = {output.resolve()}
+    for child in target.iterdir():
+        if child.is_dir() and any(child.glob("pyarmor_runtime_*")):
+            excluded.add(child.resolve())
+    py_files = collect_py_files(target, excluded)
     if not py_files:
         print(f"未在目录中找到 Python 文件：{target}\n流程终止。", file=sys.stderr)
         return 0
@@ -450,12 +471,23 @@ def obfuscate_directory(
     with tempfile.TemporaryDirectory(prefix="pyobf_stage_") as stage_tmp:
         stage_root = Path(stage_tmp)
         stage = stage_root / target.name
+        # Skip the output directory while staging. It is usually a child of
+        # target (the default), but --output may point outside it, in which
+        # case there is nothing inside target to exclude.
+        ignore_names = list(SKIP_DIRS)
+        for child in target.iterdir():
+            if child.is_dir() and any(child.glob("pyarmor_runtime_*")):
+                ignore_names.append(child.name)
+        try:
+            rel_output = output.relative_to(target)
+        except ValueError:
+            rel_output = None
+        if rel_output is not None and rel_output.parts:
+            ignore_names.append(rel_output.parts[0])
         shutil.copytree(
             target,
             stage,
-            ignore=shutil.ignore_patterns(
-                *SKIP_DIRS, f"{target.name}{output_suffix}"
-            ),
+            ignore=shutil.ignore_patterns(*ignore_names),
         )
 
         staged_py = collect_py_files(stage, set())
@@ -518,6 +550,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help=f"Output directory suffix (default: {DEFAULT_SUFFIX})",
     )
     parser.add_argument(
+        "-o",
+        "--output",
+        default=None,
+        help=(
+            "Explicit output directory. Default: <directory>/<dirname>"
+            "<suffix>. Relative paths are resolved from the current directory."
+        ),
+    )
+    parser.add_argument(
         "--size-kib",
         type=int,
         default=DEFAULT_SIZE_KIB,
@@ -558,6 +599,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         count = obfuscate_directory(
             Path(args.directory).expanduser().resolve(),
             output_suffix=args.suffix,
+            output_path=Path(args.output) if args.output else None,
             size_limit=args.size_kib * 1024,
             object_limit=10**9 if args.no_code_cap else args.max_objects,
             pyarmor_path=pyarmor,

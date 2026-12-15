@@ -30,6 +30,12 @@ agent_created: true
 python "<skill目录>/scripts/obfuscate_dir.py" "目标目录"
 ```
 
+默认输出目录为 `指定目录/指定目录_混淆`。要输出到别处，用 `--output`（相对路径基于当前工作目录解析）：
+
+```bash
+python "<skill目录>/scripts/obfuscate_dir.py" "目标目录" --output "自定义/输出路径"
+```
+
 若尚未安装 pyarmor 9.x，请先执行：
 
 ```bash
@@ -41,6 +47,7 @@ python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 | 参数 | 含义 |
 | --- | --- |
 | `--suffix _混淆` | 输出目录后缀，默认拼成 `指定目录/指定目录_混淆` |
+| `-o, --output <path>` | 显式指定输出目录；默认 `指定目录/指定目录_混淆`。不能是目标目录或其父目录 |
 | `--size-kib 30` | 超过该大小的 .py 先拆分，默认 30 |
 | `--max-objects 150` | 代码对象过多也拆分（pyarmor 试用版必需） |
 | `--no-code-cap` | 只按文件大小拆分，关闭代码对象预算 |
@@ -49,8 +56,8 @@ python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 
 ## 行为约定
 
-- 递归收集所有 `*.py`，自动跳过 `__pycache__`、`venv`、`.venv`、`.git`、`node_modules` 等无关目录。
-- 复制整棵目录树到 `指定目录/指定目录_混淆`，非 .py 资源（json、txt、配置等）一并保留。
+- 递归收集所有 `*.py`，自动跳过 `__pycache__`、`venv`、`.venv`、`.git`、`node_modules` 等无关目录；源目录内既往的混淆产物（含 `pyarmor_runtime_*` 的目录）也会跳过，不会二次混淆。
+- 默认复制整棵目录树到 `指定目录/指定目录_混淆`；用 `--output` 可改到任意目录（相对路径基于当前工作目录）。出于安全，输出目录不能是目标目录本身或其父目录。非 .py 资源（json、txt、配置等）一并保留。
 - 单个源文件超过 30KB 时，按完整的顶层语法块（函数、类、顶层语句）拆成 `原文件名_1.py`、`原文件名_2.py` …；原文件变为聚合入口，按序导入各分片，并保留模块 docstring、`__future__` 导入、`__all__` 与 `if __name__ == "__main__":` 块，尽量不改变调用方式。
 - pyarmor 试用版还会拒绝代码对象过多的文件，因此默认同时限制每片约 150 个代码对象。持有正式授权可用 `--no-code-cap` 关闭该限制。
 - 输出目录中所有 .py 均为 pyarmor 产物，并附带 `pyarmor_runtime_*` 运行时包；脚本会校验没有明文 .py 残留。
