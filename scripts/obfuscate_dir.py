@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Recursively obfuscate the Python files of a directory with pyarmor.
+"""Recursively obfuscate the Python and/or JavaScript files of a directory.
 
-Requires pyarmor 9.x (`pyarmor>=9,<10`); older major versions are rejected.
+- ``*.py`` -> pyarmor 9.x (``pyarmor>=9,<10``); older majors are rejected.
+- ``*.js`` -> javascript-obfuscator, with light/balanced/high presets.
+
+Both toolchains run in one pass over a staged copy of the tree. A language
+with no source files is skipped entirely (no CLI lookup, no runtime written),
+so a Python-only, JavaScript-only, or mixed directory all work. If neither
+language has source files, the script terminates without producing anything.
 
 Workflow
 --------
-1. Recursively collect ``*.py`` files in the target directory.
-2. If none are found, terminate with a clear message and no output.
+1. Recursively collect ``*.py`` and ``*.js`` in the target directory.
+2. If both sets are empty, terminate with a clear message and no output.
 3. Copy the whole directory to ``<target>/<basename>_混淆`` (default).
-4. Split any file larger than 30 KiB (or over the code-object budget) into
-   ``<stem>_n.py`` shards; the original path becomes an aggregation entry.
-5. Obfuscate every Python file in the copy with pyarmor.
+4. Python: split files over 30 KiB / the code-object budget into
+   ``<stem>_n.py`` shards, then obfuscate every .py with pyarmor 9.x.
+5. JavaScript: obfuscate every .js with javascript-obfuscator.
+6. Overlay the obfuscated files (and pyarmor runtime) onto the output.
 
-The script never modifies the source directory except for creating the
-output directory inside it.
+The script never modifies the source directory.
 """
 
 from __future__ import annotations
@@ -32,6 +38,62 @@ from typing import Iterable, List, Sequence, Tuple
 DEFAULT_SIZE_KIB = 30
 DEFAULT_MAX_OBJECTS = 150  # pyarmor trial refuses >~200 code objects per file
 DEFAULT_SUFFIX = "_混淆"
+DEFAULT_JS_PRESET = "balanced"
+OUTPUT_MARKER = ".obfuscator-output"  # hidden marker on every obfuscated output
+
+# javascript-obfuscator option presets (passed via --config JSON file).
+# Deliberately keep renameGlobals/renameProperties off: they can break module
+# entry points and property access. "target" is set to node by default since a
+# mixed Python directory usually ships server-side JS; override with --js-target.
+JS_PRESETS: dict[str, dict] = {
+    "light": {
+        "compact": True,
+        "controlFlowFlattening": False,
+        "deadCodeInjection": False,
+        "identifierNamesGenerator": "hexadecimal",
+        "renameGlobals": False,
+        "rotateStringArray": False,
+        "selfDefending": False,
+        "stringArray": True,
+        "stringArrayEncoding": [],
+        "stringArrayThreshold": 0.5,
+        "unicodeEscapeSequence": False,
+    },
+    "balanced": {
+        "compact": True,
+        "controlFlowFlattening": True,
+        "controlFlowFlatteningThreshold": 0.5,
+        "deadCodeInjection": True,
+        "deadCodeInjectionThreshold": 0.3,
+        "identifierNamesGenerator": "hexadecimal",
+        "renameGlobals": False,
+        "rotateStringArray": True,
+        "selfDefending": True,
+        "stringArray": True,
+        "stringArrayEncoding": ["base64"],
+        "stringArrayThreshold": 0.6,
+        "unicodeEscapeSequence": False,
+    },
+    "high": {
+        "compact": True,
+        "controlFlowFlattening": True,
+        "controlFlowFlatteningThreshold": 1,
+        "deadCodeInjection": True,
+        "deadCodeInjectionThreshold": 0.7,
+        "debugProtection": True,
+        "identifierNamesGenerator": "hexadecimal",
+        "renameGlobals": False,
+        "rotateStringArray": True,
+        "selfDefending": True,
+        "stringArray": True,
+        "stringArrayEncoding": ["rc4"],
+        "stringArrayThreshold": 1,
+        "splitStrings": True,
+        "splitStringsChunkLength": 10,
+        "transformObjectKeys": True,
+        "unicodeEscapeSequence": True,
+    },
+}
 SKIP_DIRS = {
     "__pycache__",
     ".git",
@@ -95,8 +157,8 @@ def parse_pyarmor_version(text: str) -> Tuple[int, int, int]:
     return int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
 
 
-def check_pyarmor_version(pyarmor: str) -> None:
-    """Abort unless the resolved pyarmor CLI is a 9.x release."""
+def check_pyarmor_version(pyarmor: str) -> str:
+    """Abort unless the resolved pyarmor CLI is a 9.x release; return its path."""
     completed = subprocess.run(
         [pyarmor, "--version"],
         stdout=subprocess.PIPE,
@@ -118,6 +180,99 @@ def check_pyarmor_version(pyarmor: str) -> None:
             '`python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"` '
             "or pass --pyarmor <path> pointing to a 9.x executable."
         )
+    return pyarmor
+
+
+def find_js_obfuscator(explicit: str | None = None) -> str:
+    """Locate the javascript-obfuscator CLI executable/script."""
+    if explicit:
+        found = Path(explicit)
+        if not found.is_file():
+            raise RuntimeError(f"javascript-obfuscator not found at: {found}")
+        return str(found)
+
+    found = shutil.which("javascript-obfuscator")
+    if found:
+        return found
+
+    node_bin = Path(sys.executable).parent
+    candidates = [
+        node_bin / "javascript-obfuscator",
+        node_bin / "javascript-obfuscator.cmd",
+        node_bin / "node_modules" / ".bin" / "javascript-obfuscator",
+        node_bin / "node_modules" / ".bin" / "javascript-obfuscator.cmd",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+
+    raise RuntimeError(
+        "javascript-obfuscator CLI not found. Install it with "
+        "`npm install -g javascript-obfuscator` or pass "
+        "--js-obfuscator <path>."
+    )
+
+
+def check_js_obfuscator(js_obf: str) -> str:
+    """Verify the CLI responds to --version; return the version text."""
+    completed = subprocess.run(
+        [js_obf, "--version"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"Failed to read javascript-obfuscator version: {completed.stdout.strip()}"
+        )
+    return completed.stdout.strip()
+
+
+def collect_files_by_ext(
+    root: Path, excluded: set[Path], extensions: set[str]
+) -> List[Path]:
+    """Return every file under *root* whose suffix is in *extensions*."""
+    result: List[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        current = Path(dirpath).resolve()
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in SKIP_DIRS and (current / d).resolve() not in excluded
+        ]
+        for filename in filenames:
+            if Path(filename).suffix.lower() in extensions:
+                result.append(Path(dirpath) / filename)
+    return sorted(result)
+
+
+def collect_js_files(root: Path, excluded: set[Path]) -> List[Path]:
+    """Return every .js/.mjs/.cjs file under *root*, skipping excluded dirs."""
+    return collect_files_by_ext(root, excluded, {".js", ".mjs", ".cjs"})
+
+
+def write_js_config(config_path: Path, preset: str, target: str) -> None:
+    """Materialize the chosen preset as a JSON config file for the CLI."""
+    import json
+
+    if preset not in JS_PRESETS:
+        raise RuntimeError(
+            f"Unknown JS preset: {preset}. Choose from {', '.join(JS_PRESETS)}"
+        )
+    options = dict(JS_PRESETS[preset])
+    options["target"] = target
+    config_path.write_text(
+        json.dumps(options, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def is_obfuscated_output(path: Path) -> bool:
+    """True for a directory produced by a previous run of this tool."""
+    return path.is_dir() and (
+        (path / OUTPUT_MARKER).exists() or any(path.glob("pyarmor_runtime_*"))
+    )
 
 
 def collect_py_files(root: Path, excluded: set[Path]) -> List[Path]:
@@ -374,6 +529,59 @@ def run_pyarmor(pyarmor: str, stage: Path, obf_tmp: Path) -> Path:
     return mirrored
 
 
+def run_js_obfuscator(
+    js_obf: str,
+    stage: Path,
+    js_tmp: Path,
+    js_files: Sequence[Path],
+    preset: str,
+    target: str,
+) -> Path:
+    """Obfuscate every staged JS file; return the mirrored output root.
+
+    javascript-obfuscator's directory mode writes obfuscated files directly
+    under ``-O`` (preserving relative paths) and does not copy non-JS assets,
+    so the caller overlays only the JS files back onto the output tree.
+    """
+    config_path = js_tmp.parent / "js_obfuscator_config.json"
+    write_js_config(config_path, preset, target)
+    command = [
+        js_obf,
+        str(stage),
+        "--output",
+        str(js_tmp),
+        "--config",
+        str(config_path),
+    ]
+    completed = subprocess.run(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if completed.returncode != 0:
+        details = "\n".join(
+            line
+            for line in (completed.stderr + "\n" + completed.stdout).splitlines()
+            if line.strip()
+        )
+        raise RuntimeError(
+            "javascript-obfuscator failed with exit code "
+            f"{completed.returncode}:\n{details[-2000:]}"
+        )
+
+    expected = sorted(p.relative_to(stage) for p in js_files)
+    missing = [p for p in expected if not (js_tmp / p).is_file()]
+    if missing:
+        raise RuntimeError(
+            "javascript-obfuscator did not produce files for: "
+            + ", ".join(str(p) for p in missing)
+        )
+    return js_tmp
+
+
 def copy_tree(src: Path, dst: Path) -> None:
     """Copy every file (including non-Python assets) from src to dst."""
     for dirpath, dirnames, filenames in os.walk(src):
@@ -426,11 +634,14 @@ def obfuscate_directory(
     output_suffix: str,
     size_limit: int,
     object_limit: int,
-    pyarmor_path: str,
+    pyarmor_path: str | None,
+    js_obfuscator_path: str | None,
+    js_preset: str,
+    js_target: str,
     force: bool,
     output_path: Path | None = None,
-) -> int:
-    """Execute the full workflow. Return the number of Python files found."""
+) -> tuple[int, int]:
+    """Execute the full workflow. Return (python_count, javascript_count)."""
     if not target.is_dir():
         raise RuntimeError(f"Target is not a directory: {target}")
 
@@ -455,28 +666,45 @@ def obfuscate_directory(
         )
 
     # Exclude this run's output plus any previous obfuscated copies left under
-    # target (they carry a pyarmor_runtime_* dir), otherwise a re-run would
-    # treat the old output's .py files as new source.
+    # target (marked by OUTPUT_MARKER or a pyarmor_runtime_* dir), otherwise a
+    # re-run would treat the old output's files as new source.
     excluded = {output.resolve()}
     for child in target.iterdir():
-        if child.is_dir() and any(child.glob("pyarmor_runtime_*")):
+        if is_obfuscated_output(child):
             excluded.add(child.resolve())
     py_files = collect_py_files(target, excluded)
-    if not py_files:
-        print(f"未在目录中找到 Python 文件：{target}\n流程终止。", file=sys.stderr)
-        return 0
+    js_files = collect_js_files(target, excluded)
+    if not py_files and not js_files:
+        print(
+            f"未在目录中找到 Python 或 JavaScript 文件：{target}\n流程终止。",
+            file=sys.stderr,
+        )
+        return (0, 0)
 
-    print(f"找到 {len(py_files)} 个 Python 文件，开始混淆 ...")
+    found = []
+    if py_files:
+        found.append(f"{len(py_files)} 个 Python 文件")
+    if js_files:
+        found.append(f"{len(js_files)} 个 JavaScript 文件")
+    print(f"找到 {'、'.join(found)}，开始混淆 ...")
 
-    with tempfile.TemporaryDirectory(prefix="pyobf_stage_") as stage_tmp:
-        stage_root = Path(stage_tmp)
-        stage = stage_root / target.name
+    # Resolve each CLI lazily: a Python-only directory must not require Node,
+    # and a JS-only directory must not require pyarmor.
+    pyarmor = check_pyarmor_version(find_pyarmor(pyarmor_path)) if py_files else None
+    js_obf = None
+    if js_files:
+        js_obf = find_js_obfuscator(js_obfuscator_path)
+        js_ver = check_js_obfuscator(js_obf)
+        print(f"  javascript-obfuscator 版本：{js_ver}")
+
+    with tempfile.TemporaryDirectory(prefix="obf_stage_") as stage_tmp:
+        stage = Path(stage_tmp) / target.name
         # Skip the output directory while staging. It is usually a child of
         # target (the default), but --output may point outside it, in which
         # case there is nothing inside target to exclude.
         ignore_names = list(SKIP_DIRS)
         for child in target.iterdir():
-            if child.is_dir() and any(child.glob("pyarmor_runtime_*")):
+            if is_obfuscated_output(child):
                 ignore_names.append(child.name)
         try:
             rel_output = output.relative_to(target)
@@ -484,13 +712,11 @@ def obfuscate_directory(
             rel_output = None
         if rel_output is not None and rel_output.parts:
             ignore_names.append(rel_output.parts[0])
-        shutil.copytree(
-            target,
-            stage,
-            ignore=shutil.ignore_patterns(*ignore_names),
-        )
+        shutil.copytree(target, stage, ignore=shutil.ignore_patterns(*ignore_names))
 
         staged_py = collect_py_files(stage, set())
+        staged_js = collect_js_files(stage, set())
+
         split_count = 0
         for path in staged_py:
             if split_file(path, size_limit, object_limit):
@@ -499,51 +725,88 @@ def obfuscate_directory(
         if split_count:
             print(f"共拆分 {split_count} 个大文件。")
 
-        with tempfile.TemporaryDirectory(prefix="pyobf_out_") as obf_tmp_raw:
+        mirrored_py = None
+        mirrored_js = None
+        py_runtime_dirs: list[Path] = []
+        with tempfile.TemporaryDirectory(prefix="obf_out_") as obf_tmp_raw:
             obf_tmp = Path(obf_tmp_raw)
-            mirrored = run_pyarmor(pyarmor_path, stage, obf_tmp)
 
-            # pyarmor writes the runtime package as a sibling of the mirrored
-            # source tree, so it must be copied explicitly.
-            expected_py = sorted(
-                p.relative_to(stage) for p in collect_py_files(stage, set())
-            )
-            available_py = {
-                p.relative_to(mirrored) for p in collect_py_files(mirrored, set())
-            }
-            missing = [p for p in expected_py if p not in available_py]
-            if missing:
-                raise RuntimeError(
-                    "pyarmor did not produce obfuscated files for: "
-                    + ", ".join(str(p) for p in missing)
+            if pyarmor is not None:
+                py_tmp = obf_tmp / "python"
+                py_tmp.mkdir(parents=True, exist_ok=True)
+                mirrored_py = run_pyarmor(pyarmor, stage, py_tmp)
+                expected_py = sorted(p.relative_to(stage) for p in staged_py)
+                available_py = {
+                    p.relative_to(mirrored_py) for p in collect_py_files(mirrored_py, set())
+                }
+                missing = [p for p in expected_py if p not in available_py]
+                if missing:
+                    raise RuntimeError(
+                        "pyarmor did not produce obfuscated files for: "
+                        + ", ".join(str(p) for p in missing)
+                    )
+                py_runtime_dirs = list(py_tmp.glob("pyarmor_runtime_*"))
+
+            if js_obf is not None:
+                js_tmp = obf_tmp / "javascript"
+                js_tmp.mkdir(parents=True, exist_ok=True)
+                mirrored_js = run_js_obfuscator(
+                    js_obf, stage, js_tmp, staged_js, js_preset, js_target
                 )
 
+            # Build the output from the staged tree, then overlay only the
+            # tool-generated files (obfuscated sources + pyarmor runtime).
             if output.exists():
                 shutil.rmtree(output)
             output.mkdir(parents=True, exist_ok=True)
             copy_tree(stage, output)
-            # Overlay obfuscated Python files.
-            for dirpath, _, filenames in os.walk(mirrored):
-                relative = Path(dirpath).relative_to(mirrored)
-                target_dir = output / relative
-                target_dir.mkdir(parents=True, exist_ok=True)
-                for filename in filenames:
-                    shutil.copy2(Path(dirpath) / filename, target_dir / filename)
-            # Overlay the runtime package(s), e.g. pyarmor_runtime_000000.
-            for runtime_dir in obf_tmp.glob("pyarmor_runtime_*"):
-                if runtime_dir.is_dir():
-                    shutil.copytree(runtime_dir, output / runtime_dir.name, dirs_exist_ok=True)
 
-    ensure_pyarmor_requirement(output)
-    print(f"混淆完成：{output}")
-    return len(py_files)
+            if mirrored_py is not None:
+                for dirpath, _, filenames in os.walk(mirrored_py):
+                    relative = Path(dirpath).relative_to(mirrored_py)
+                    target_dir = output / relative
+                    target_dir.mkdir(parents=True, exist_ok=True)
+                    for filename in filenames:
+                        shutil.copy2(Path(dirpath) / filename, target_dir / filename)
+                for runtime_dir in py_runtime_dirs:
+                    if runtime_dir.is_dir():
+                        shutil.copytree(
+                            runtime_dir, output / runtime_dir.name, dirs_exist_ok=True
+                        )
+
+            if mirrored_js is not None:
+                for js_file in staged_js:
+                    rel = js_file.relative_to(stage)
+                    src = mirrored_js / rel
+                    dst = output / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
+
+    if py_files:
+        ensure_pyarmor_requirement(output)
+    (output / OUTPUT_MARKER).write_text(
+        "Generated by python-obfuscator; source files are obfuscated.\n",
+        encoding="utf-8",
+    )
+    summary = []
+    if py_files:
+        summary.append(f"Python {len(py_files)} 个")
+    if js_files:
+        summary.append(f"JavaScript {len(js_files)} 个")
+    print(f"混淆完成（{'、'.join(summary)}）：{output}")
+    return (len(py_files), len(js_files))
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Recursively obfuscate Python files with pyarmor."
+        description=(
+            "Recursively obfuscate Python files (pyarmor) and JavaScript files "
+            "(javascript-obfuscator) in a directory."
+        )
     )
-    parser.add_argument("directory", help="Directory containing Python files")
+    parser.add_argument(
+        "directory", help="Directory containing Python and/or JavaScript files"
+    )
     parser.add_argument(
         "--suffix",
         default=DEFAULT_SUFFIX,
@@ -562,26 +825,42 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--size-kib",
         type=int,
         default=DEFAULT_SIZE_KIB,
-        help=f"Split files larger than this many KiB (default: {DEFAULT_SIZE_KIB})",
+        help=f"Split .py files larger than this many KiB (default: {DEFAULT_SIZE_KIB})",
     )
     parser.add_argument(
         "--max-objects",
         type=int,
         default=DEFAULT_MAX_OBJECTS,
         help=(
-            "Split files with more than this many code objects "
+            "Split .py files with more than this many code objects "
             f"(default: {DEFAULT_MAX_OBJECTS}; pyarmor trial needs this)"
         ),
     )
     parser.add_argument(
         "--no-code-cap",
         action="store_true",
-        help="Disable the code-object budget (only split by file size)",
+        help="Disable the code-object budget for .py (only split by file size)",
     )
     parser.add_argument(
         "--pyarmor",
         default=None,
         help="Explicit path to the pyarmor executable",
+    )
+    parser.add_argument(
+        "--js-preset",
+        choices=sorted(JS_PRESETS),
+        default=DEFAULT_JS_PRESET,
+        help=f"javascript-obfuscator strength preset (default: {DEFAULT_JS_PRESET})",
+    )
+    parser.add_argument(
+        "--js-target",
+        default="node",
+        help="JS target environment: node, browser, browser-no-eval, service-worker (default: node)",
+    )
+    parser.add_argument(
+        "--js-obfuscator",
+        default=None,
+        help="Explicit path to the javascript-obfuscator executable",
     )
     parser.add_argument(
         "--force",
@@ -594,21 +873,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        pyarmor = find_pyarmor(args.pyarmor)
-        check_pyarmor_version(pyarmor)
-        count = obfuscate_directory(
+        py_count, js_count = obfuscate_directory(
             Path(args.directory).expanduser().resolve(),
             output_suffix=args.suffix,
             output_path=Path(args.output) if args.output else None,
             size_limit=args.size_kib * 1024,
             object_limit=10**9 if args.no_code_cap else args.max_objects,
-            pyarmor_path=pyarmor,
+            pyarmor_path=args.pyarmor,
+            js_obfuscator_path=args.js_obfuscator,
+            js_preset=args.js_preset,
+            js_target=args.js_target,
             force=args.force,
         )
     except (RuntimeError, OSError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
-    return 0 if count else 0
+    return 0
 
 
 if __name__ == "__main__":
