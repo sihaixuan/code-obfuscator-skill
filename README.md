@@ -56,6 +56,13 @@ python scripts/obfuscate_dir.py "要混淆的目录" --output "自定义/输出�
 | `--no-code-cap` | `.py` 关闭代码对象预算，只按文件大小拆分 |
 | `--force` | 覆盖已存在的输出目录 |
 | `--pyarmor <path>` | 显式指定 pyarmor 可执行文件 |
+| `--verify-dir <path>` | 只校验/修复已有产物目录的 pyarmor runtime import，不重新混淆（无需传 directory） |
+
+Pyarmor 产物在混淆后会自动校验每个 `.py` 的 `from pyarmor_runtime_* import __pyarmor__` 是否指向随产物一起分发的运行时包；包名错误会改写，缺失会在 `__pyarmor__(...)` 调用前补上。对历史产物可单独运行：
+
+```bash
+python scripts/obfuscate_dir.py --verify-dir "已混淆的目录"
+```
 
 JavaScript 三档强度：
 

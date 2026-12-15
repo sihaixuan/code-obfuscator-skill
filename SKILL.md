@@ -63,6 +63,7 @@ npm install -g javascript-obfuscator
 | `--max-objects 150` | .py 代码对象过多也拆分（pyarmor 试用版必需） |
 | `--no-code-cap` | .py 只按文件大小拆分，关闭代码对象预算 |
 | `--pyarmor <path>` | 显式指定 pyarmor 可执行文件 |
+| `--verify-dir <path>` | 只校验/修复已有产物目录里的 pyarmor runtime import，不重新混淆（此时无需传 directory） |
 | `--force` | 覆盖已存在的输出目录 |
 
 ## 行为约定
@@ -72,6 +73,7 @@ npm install -g javascript-obfuscator
 - 单个 .py 超过 30KB 时，按完整的顶层语法块（函数、类、顶层语句）拆成 `原文件名_1.py`、`原文件名_2.py` …；原文件变为聚合入口，按序导入各分片，并保留模块 docstring、`__future__` 导入、`__all__` 与 `if __name__ == "__main__":` 块，尽量不改变调用方式。
 - pyarmor 试用版还会拒绝代码对象过多的文件，因此默认同时限制每片约 150 个代码对象。持有正式授权可用 `--no-code-cap` 关闭该限制。
 - Python 产物：输出目录所有 .py 均为 pyarmor 产物，并附带 `pyarmor_runtime_*` 运行时包；有 .py 时会在输出目录确保 `requirements.txt` 含 `pyarmor>=9,<10`。
+- **import 自愈**：混淆完成后自动校验每个 pyarmor 产物的 `from pyarmor_runtime_* import __pyarmor__`，与实际生成的运行时包比对；包名错误则改写、缺失则在 `__pyarmor__(...)` 调用前补上，避免运行期 `ModuleNotFoundError`/`NameError`。对已有的旧产物可用 `--verify-dir <目录>` 单独修复，不会重新混淆。
 - JavaScript 产物：输出目录中所有 .js/.mjs/.cjs 均被替换成 javascript-obfuscator 产物，不改动文件名和相对路径。JS 混淆产物是纯 JS，无需额外运行时依赖。
 - JS 三档强度：`light`（仅字符串数组+改名，体积/性能影响最小）、`balanced`（字符串数组 + 控制流平坦化 + 死代码注入 + 自防御，推荐）、`high`（rc4 编码 + 全量控制流 + 字符串拆分 + 对象键变换，逆向难度最高但体积/性能开销大）。三档均**不开启** `renameGlobals`/`renameProperties`，避免破坏入口与属性访问。
 - 每次成功运行都会在输出目录写入隐藏标记 `.obfuscator-output`，用于识别既往产物、防止重跑时二次混淆。

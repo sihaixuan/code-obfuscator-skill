@@ -30,6 +30,24 @@ python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 - `--mix-str` 等高级功能不可用；本技能不启用这些选项。
 - 输出结构：`pyarmor gen -r -O OUT STAGE` 会把镜像目录写到 `OUT/STAGE名/`，运行时包 `pyarmor_runtime_*/` 则位于 `OUT/` 根目录。两者都必须复制到最终输出目录，否则导入时会报 `ModuleNotFoundError: No module named 'pyarmor_runtime_000000'`。
 
+## runtime import 自愈
+
+每个 pyarmor 产物顶部都有 `from pyarmor_runtime_<id> import __pyarmor__`，其中 `<id>` 必须与随产物分发的 `pyarmor_runtime_*/` 目录名一致。文件被移动、拆分或从多次混淆结果合并时，这一行可能指向不存在的运行时，导致 `ModuleNotFoundError`。
+
+`verify_pyarmor_imports()` 在每次混淆完成后自动校验并修复：
+
+- 包名错误 → 改写为实际分发的运行时包名；
+- import 缺失 → 在首个 `__pyarmor__(...)` 调用前补上；
+- 全部正确 → 不动文件。
+
+对已有的旧产物可单独运行，不重新混淆：
+
+```bash
+python scripts/obfuscate_dir.py --verify-dir "已混淆的目录"
+```
+
+该命令会对目录内所有含 `__pyarmor__(...)` 调用的产品逐一校验，并打印检查数/修复数。
+
 ## 版本兼容
 
 脚本只依赖 pyarmor 9.x 的 `gen -r -O` 命令。pyarmor 7/8 使用 `obfuscate` 子命令，且会被启动时的版本校验直接拒绝；请先按上面的命令安装 9.x，不要降级。pyarmor 10.x 目前同样未验证，会被校验拒绝。
