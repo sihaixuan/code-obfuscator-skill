@@ -72,6 +72,7 @@ npm install -g javascript-obfuscator
 - 单个 .py 超过 30KB 时，按完整的顶层语法块（函数、类、顶层语句）拆成 `原文件名_1.py`、`原文件名_2.py` …；原文件变为聚合入口，按序导入各分片，并保留模块 docstring、`__future__` 导入、`__all__` 与 `if __name__ == "__main__":` 块，尽量不改变调用方式。
 - pyarmor 试用版还会拒绝代码对象过多的文件，因此默认同时限制每片约 150 个代码对象。持有正式授权可用 `--no-code-cap` 关闭该限制。
 - Python 产物：输出目录所有 .py 均为 pyarmor 产物，并附带 `pyarmor_runtime_*` 运行时包；有 .py 时会在输出目录确保 `requirements.txt` 含 `pyarmor>=9,<10`。
+- **运行时归位**：混淆完成后，若输出目录存在 `scripts/` 子目录，会把根目录的 `pyarmor_runtime_*` 移动到 `scripts/` 下（入口脚本在 scripts/ 时 `sys.path[0]` 即该目录，可就近加载运行时）；没有 scripts/ 则保持原样放在根目录。import 校验在归位后执行，仍可正确识别运行时包。
 - **import 自愈**：混淆完成后自动校验每个 pyarmor 产物的 `from pyarmor_runtime_* import __pyarmor__`，与实际生成的运行时包比对；包名错误则改写、缺失则在 `__pyarmor__(...)` 调用前补上，避免运行期 `ModuleNotFoundError`/`NameError`。全程自动，无需额外命令。
 - JavaScript 产物：输出目录中所有 .js/.mjs/.cjs 均被替换成 javascript-obfuscator 产物，不改动文件名和相对路径。JS 混淆产物是纯 JS，无需额外运行时依赖。
 - JS 三档强度：`light`（仅字符串数组+改名，体积/性能影响最小）、`balanced`（字符串数组 + 控制流平坦化 + 死代码注入 + 自防御，推荐）、`high`（rc4 编码 + 全量控制流 + 字符串拆分 + 对象键变换，逆向难度最高但体积/性能开销大）。三档均**不开启** `renameGlobals`/`renameProperties`，避免破坏入口与属性访问。

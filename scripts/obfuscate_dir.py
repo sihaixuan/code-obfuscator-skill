@@ -637,6 +637,33 @@ PYARMOR_IMPORT_RE = re.compile(
 PYARMOR_CALL_RE = re.compile(r"(^|[^A-Za-z0-9_])__pyarmor__\s*\(")
 
 
+def relocate_runtime_into_scripts(output_dir: Path) -> List[str]:
+    """Move pyarmor_runtime_* packages from output root into a ``scripts/`` dir.
+
+    Some projects run their entry points from ``scripts/`` (so ``sys.path[0]``
+    is that directory) and expect the pyarmor runtime to live beside them.  If
+    *output_dir* contains a ``scripts`` subdirectory, relocate every runtime
+    package sitting at the output root into it.  Returns the names moved.
+    """
+    scripts_dir = output_dir / "scripts"
+    if not scripts_dir.is_dir():
+        return []
+    moved: List[str] = []
+    for runtime in sorted(output_dir.glob("pyarmor_runtime_*")):
+        if not runtime.is_dir():
+            continue
+        destination = scripts_dir / runtime.name
+        if destination.exists():
+            if destination.is_dir():
+                shutil.rmtree(destination)
+            else:
+                destination.unlink()
+        shutil.move(str(runtime), str(destination))
+        moved.append(runtime.name)
+        print(f"  运行时归位：{runtime.name} → scripts/{runtime.name}")
+    return moved
+
+
 def find_pyarmor_runtimes(output_dir: Path) -> List[str]:
     """Return the names of all pyarmor_runtime_* directories in output_dir."""
     names = sorted(
@@ -875,6 +902,7 @@ def obfuscate_directory(
 
     if py_files:
         ensure_pyarmor_requirement(output)
+        relocate_runtime_into_scripts(output)
         checked, fixed = verify_pyarmor_imports(output)
         if checked:
             suffix = f"，修复 {fixed} 个" if fixed else "，全部正确"

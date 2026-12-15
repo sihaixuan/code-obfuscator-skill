@@ -42,6 +42,10 @@ python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 
 该校验在混淆流程收尾阶段自动执行，无需额外命令；脚本会打印检查数/修复数（如 `pyarmor import 校验：7 个文件，全部正确`）。
 
+## 运行时归位到 scripts/
+
+若输出目录存在 `scripts/` 子目录，`relocate_runtime_into_scripts()` 会把根目录的 `pyarmor_runtime_*/` 移动进 `scripts/`。原因：不少工程从 `scripts/` 运行入口脚本，此时 `sys.path[0]` 是 `scripts/`，运行时包放在同目录才能被 `__pyarmor__` 导入。没有 `scripts/` 时保持根目录不变。归位在 import 校验之前完成，校验用 rglob 查找运行时，位置变化不影响结果。
+
 ## 版本兼容
 
 脚本只依赖 pyarmor 9.x 的 `gen -r -O` 命令。pyarmor 7/8 使用 `obfuscate` 子命令，且会被启动时的版本校验直接拒绝；请先按上面的命令安装 9.x，不要降级。pyarmor 10.x 目前同样未验证，会被校验拒绝。
