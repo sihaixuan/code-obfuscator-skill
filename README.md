@@ -19,17 +19,7 @@
 
 ## 安装 Skill
 
-**前置依赖**（脚本运行需要）：
-
-- Python 3.10+
-- Pyarmor 9.x（脚本校验 CLI 主版本，非 9.x 直接报错）
-
-```bash
-# Pyarmor 需要从官方 PyPI 安装（清华等镜像源通常没有）
-python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
-```
-
-**安装到 AI Agent**：无需手动找 skills 目录，直接把仓库地址或本地 skill 路径发给 AI，让它帮你安装：
+**安装到 AI Agent**：直接把仓库地址或本地 skill 路径发给 AI，让它帮你安装：
 
 ```text
 帮我安装这个 skill：https://github.com/sihaixuan/code-obfuscator-skill
