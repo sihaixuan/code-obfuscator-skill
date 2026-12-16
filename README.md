@@ -36,7 +36,7 @@ python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 ```
 
 ```text
-把本地这个目录安装为 skill：D:\skills\code-obfuscator-skill
+安装这个 skill：C:\Users\admin\.workbuddy\skills\python-obfuscator
 ```
 
 AI 会自动读取 `SKILL.md`，把技能放到当前 Agent 的 skills 目录并启用。安装完成后，新开一个会话即可使用（如 AI 询问安装到个人级还是项目级，按需选择即可）。
