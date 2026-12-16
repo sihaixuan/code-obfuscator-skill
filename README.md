@@ -29,22 +29,17 @@
 python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 ```
 
-**安装到 AI Agent**：克隆仓库，把整个目录放进 Agent 的 skills 目录：
+**安装到 AI Agent**：无需手动找 skills 目录，直接把仓库地址或本地 skill 路径发给 AI，让它帮你安装：
 
-```bash
-git clone https://github.com/sihaixuan/code-obfuscator-skill.git
+```text
+帮我安装这个 skill：https://github.com/sihaixuan/code-obfuscator-skill
 ```
 
-各平台放置位置：
+```text
+把本地这个目录安装为 skill：D:\skills\code-obfuscator-skill
+```
 
-| 平台 | 放置位置 | 说明 |
-| --- | --- | --- |
-| WorkBuddy | `~/.workbuddy/skills/code-obfuscator-skill/`（Windows：`C:\Users\<用户名>\.workbuddy\skills\code-obfuscator-skill\`） | 原生支持 `SKILL.md`，重开会话后自动识别 |
-| Claude Code | `~/.claude/skills/code-obfuscator-skill/` | 原生支持 `SKILL.md` |
-| OpenAI Codex | 项目根目录 `AGENTS.md` | 把 `SKILL.md` 的 Workflow 与参数表并入 `AGENTS.md`；脚本跨平台可直接使用 |
-| 豆包桌面/工作模式 | 选择“本地电脑”模式并授予文件与命令执行权限 | 让 Agent 读取本目录的 `SKILL.md` 后调用脚本 |
-
-真正跨平台的是 `scripts/obfuscate_dir.py` 本身；平台差异只在于“如何把 `SKILL.md` 的指令喂给 Agent”。
+AI 会自动读取 `SKILL.md`，把技能放到当前 Agent 的 skills 目录并启用。安装完成后，新开一个会话即可使用（如 AI 询问安装到个人级还是项目级，按需选择即可）。
 
 ## 使用 Skill
 
