@@ -26,7 +26,7 @@
 ```
 
 ```text
-安装这个 skill：C:\Users\admin\.workbuddy\skills\python-obfuscator
+安装这个skill C:\Users\admin\.workbuddy\skills\python-obfuscator
 ```
 
 AI 会自动读取 `SKILL.md`，把技能放到当前 Agent 的 skills 目录并启用。安装完成后，新开一个会话即可使用（如 AI 询问安装到个人级还是项目级，按需选择即可）。
