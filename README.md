@@ -17,7 +17,9 @@
 - 输出目录写入 `.obfuscator-output` 隐藏标记，重跑时自动排除既往产物，避免二次混淆。
 - 在输出目录确保 `requirements.txt` 包含 `pyarmor>=9,<10`（不存在则创建，已存在则追加或规范化该行）。
 
-## 环境要求
+## 安装 Skill
+
+**前置依赖**（脚本运行需要）：
 
 - Python 3.10+
 - Pyarmor 9.x（脚本校验 CLI 主版本，非 9.x 直接报错）
@@ -27,7 +29,50 @@
 python -m pip install -i https://pypi.org/simple "pyarmor>=9,<10"
 ```
 
+**安装到 AI Agent**：克隆仓库，把整个目录放进 Agent 的 skills 目录：
+
+```bash
+git clone https://github.com/sihaixuan/code-obfuscator-skill.git
+```
+
+各平台放置位置：
+
+| 平台 | 放置位置 | 说明 |
+| --- | --- | --- |
+| WorkBuddy | `~/.workbuddy/skills/code-obfuscator-skill/`（Windows：`C:\Users\<用户名>\.workbuddy\skills\code-obfuscator-skill\`） | 原生支持 `SKILL.md`，重开会话后自动识别 |
+| Claude Code | `~/.claude/skills/code-obfuscator-skill/` | 原生支持 `SKILL.md` |
+| OpenAI Codex | 项目根目录 `AGENTS.md` | 把 `SKILL.md` 的 Workflow 与参数表并入 `AGENTS.md`；脚本跨平台可直接使用 |
+| 豆包桌面/工作模式 | 选择“本地电脑”模式并授予文件与命令执行权限 | 让 Agent 读取本目录的 `SKILL.md` 后调用脚本 |
+
+真正跨平台的是 `scripts/obfuscate_dir.py` 本身；平台差异只在于“如何把 `SKILL.md` 的指令喂给 Agent”。
+
+## 使用 Skill
+
+安装后，在 Agent 对话中直接用自然语言描述即可，Agent 会读取 `SKILL.md` 并调用脚本：
+
+```text
+混淆 F:\work_space\dev\python\my_project
+```
+
+默认输出到 `F:\work_space\dev\python\my_project\my_project_混淆`，源目录不会被修改。
+
+指定输出目录：
+
+```text
+混淆 F:\work_space\dev\python\my_project，输出到 D:\release\my_project_out
+```
+
+需要覆盖已有产物时，直接说明（Agent 会加 `--force` 重跑）：
+
+```text
+重新混淆 F:\work_space\dev\python\my_project，覆盖旧产物
+```
+
+执行完成后 Agent 会汇报输出目录、混淆文件数，以及是否触发了大文件拆分、运行时归位等处理；如需要，还可以要求它导入产物模块做一次运行冒烟验证。
+
 ## 直接命令行使用
+
+不经过 Agent 也可以直接运行脚本：
 
 ```bash
 python scripts/obfuscate_dir.py "要混淆的目录"
@@ -50,18 +95,6 @@ python scripts/obfuscate_dir.py "要混淆的目录" --output "自定义/输出�
 | `--no-code-cap` | `.py` 关闭代码对象预算，只按文件大小拆分 |
 | `--force` | 覆盖已存在的输出目录 |
 | `--pyarmor <path>` | 显式指定 pyarmor 可执行文件 |
-
-## 作为 AI Agent Skill 使用
-
-本目录就是一个标准 Skill：把整个仓库放到 Agent 的 skills 目录下，Agent 读取 `SKILL.md` 后即可按其中的工作流调用脚本。
-
-已知可用的平台：
-
-- **WorkBuddy / Claude Code**：原生支持 `SKILL.md` 格式，放到对应的 skills 目录即可。
-- **OpenAI Codex**：使用 `AGENTS.md` 作为项目指令，可把 `SKILL.md` 的 Workflow 与参数表并入；脚本本身跨平台可直接使用。
-- **豆包桌面/工作模式**：需选择“本地电脑”模式并授予文件与命令执行权限。
-
-真正跨平台的是 `scripts/obfuscate_dir.py` 本身；平台差异只在于“如何把 `SKILL.md` 的指令喂给 Agent”。
 
 ## 目录结构
 
